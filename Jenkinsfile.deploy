@@ -1,0 +1,49 @@
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        string(name: 'ARTIFACT_BUILD', defaultValue: '', description: 'Номер сборки приложения в Jenkins')
+    }
+
+    environment {
+        NEXUS_URL = 'http://nexus:8081/repository/homework'
+        NEXUS_CREDENTIALS_ID = 'nexus_cred'
+    }
+
+    stages {
+        stage('Download from Nexus') {
+            steps {
+                script {
+                    if (!(params.ARTIFACT_BUILD ==~ /[1-9][0-9]*/)) {
+                        error 'Укажите положительный номер сборки в ARTIFACT_BUILD'
+                    }
+                }
+                withCredentials([usernamePassword(credentialsId: env.NEXUS_CREDENTIALS_ID,
+                        usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASSWORD')]) {
+                    sh '''
+                        set +x
+                        curl --fail --silent --show-error --user "$NEXUS_USER:$NEXUS_PASSWORD" \
+                            --output health-service.jar \
+                            "$NEXUS_URL/health-service/$ARTIFACT_BUILD/health-service.jar"
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy with Ansible') {
+            steps {
+                withCredentials([sshUserPrivateKey(credentialsId: 'deploy_ssh',
+                        keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+                    sh '''
+                        ansible-playbook -i ansible/inventory.ini ansible/deploy.yml \
+                            --user "$SSH_USER" --private-key "$SSH_KEY"
+                    '''
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Health HTTP service
+After=network.target
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/bin/java -jar /opt/health-service/health-service.jar
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
