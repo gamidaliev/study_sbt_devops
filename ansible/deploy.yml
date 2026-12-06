@@ -1,0 +1,57 @@
+---
+- name: Deploy health service
+  hosts: application
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install Java runtime
+      ansible.builtin.apt:
+        name: openjdk-17-jre-headless
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create application directory
+      ansible.builtin.file:
+        path: /opt/health-service
+        state: directory
+        mode: '0755'
+
+    - name: Install application JAR
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../health-service.jar"
+        dest: /opt/health-service/health-service.jar
+        mode: '0644'
+      notify: Restart health service
+
+    - name: Install systemd unit
+      ansible.builtin.copy:
+        src: health-service.service
+        dest: /etc/systemd/system/health-service.service
+        mode: '0644'
+      notify: Restart health service
+
+    - name: Apply changes before checking the service
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start health service
+      ansible.builtin.systemd_service:
+        name: health-service
+        enabled: true
+        state: started
+
+    - name: Check health endpoint
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/health
+        return_content: true
+      register: health
+      until: health.status == 200 and health.content == 'OK'
+      retries: 10
+      delay: 1
+
+  handlers:
+    - name: Restart health service
+      ansible.builtin.systemd_service:
+        name: health-service
+        daemon_reload: true
+        state: restarted

@@ -1,0 +1,61 @@
+pipeline {
+    agent any
+
+    tools {
+        jdk 'jdk17'
+        maven 'maven3'
+    }
+
+    environment {
+        NEXUS_URL = 'http://nexus:8081/repository/homework'
+        NEXUS_CREDENTIALS_ID = 'nexus_cred'
+    }
+
+    stages {
+        stage('Unit tests') {
+            steps {
+                sh 'mvn -B clean test'
+            }
+            post {
+                always {
+                    allure results: [[path: 'target/allure-results']]
+                }
+            }
+        }
+
+        stage('Build JAR') {
+            steps {
+                sh 'mvn -B -DskipTests package'
+            }
+        }
+
+        stage('SonarQube analysis') {
+            steps {
+                withSonarQubeEnv('SonarQube') {
+                    sh 'mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.1.0.4751:sonar'
+                }
+            }
+        }
+
+        stage('Upload to Nexus') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: env.NEXUS_CREDENTIALS_ID,
+                        usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASSWORD')]) {
+                    sh '''
+                        set +x
+                        curl --fail --silent --show-error --user "$NEXUS_USER:$NEXUS_PASSWORD" \
+                            --upload-file target/health-service.jar \
+                            "$NEXUS_URL/health-service/$BUILD_NUMBER/health-service.jar"
+                    '''
+                }
+            }
+        }
+
+        stage('Trigger deployment') {
+            steps {
+                build job: 'health-service-deploy', wait: false,
+                    parameters: [string(name: 'ARTIFACT_BUILD', value: env.BUILD_NUMBER)]
+            }
+        }
+    }
+}
